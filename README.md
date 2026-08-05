@@ -4,9 +4,8 @@
 
 ## 重要
 
-沒有有效的 `VITE_GOOGLE_MAPS_API_KEY` **不會**回傳餐廳（也不會用 mock）。
+沒有有效的 `VITE_GOOGLE_MAPS_API_KEY` **不會**回傳餐廳。
 右上角應顯示 `Google Places REST` 與 build stamp `google-rest-v1`。
-若仍看到「山海料理／金福料理」，代表瀏覽器還在跑舊 bundle，請硬重新整理。
 
 ## 開發
 
