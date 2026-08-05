@@ -1,4 +1,5 @@
 import { startTransition, useEffect, useState } from 'react'
+import { hasGoogleMapsApiKey } from './config/env'
 import { MapView } from './components/MapView'
 import { RestaurantList } from './components/RestaurantList'
 import { SearchBar } from './components/SearchBar'
@@ -17,15 +18,25 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [hasSearched, setHasSearched] = useState(false)
+  const apiReady = hasGoogleMapsApiKey()
   const suggestions = getSuggestedLocations()
 
   useEffect(() => {
+    if (!apiReady) {
+      setError('尚未設定 VITE_GOOGLE_MAPS_API_KEY，請複製 .env.example 為 .env 並填入金鑰')
+      return
+    }
     void handleSearch('台北車站')
-    // Mount-only demo load
+    // Mount-only initial search
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [apiReady])
 
   async function handleSearch(query: string) {
+    if (!apiReady) {
+      setError('尚未設定 VITE_GOOGLE_MAPS_API_KEY，請複製 .env.example 為 .env 並填入金鑰')
+      return
+    }
+
     setLoading(true)
     setError(null)
     setSelectedId(null)
@@ -86,10 +97,14 @@ function App() {
         </div>
 
         <p
-          className="api-note"
-          title="目前使用模擬資料，之後可接 Google Places API"
+          className={`api-note${apiReady ? ' is-ready' : ' is-missing'}`}
+          title={
+            apiReady
+              ? '使用 Google Geocoding + Places Nearby Search'
+              : '請在 .env 設定 VITE_GOOGLE_MAPS_API_KEY'
+          }
         >
-          Mock 模式
+          {apiReady ? 'Google Places' : '缺少 API Key'}
         </p>
       </header>
 
