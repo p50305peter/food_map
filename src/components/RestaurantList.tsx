@@ -5,6 +5,7 @@ interface RestaurantListProps {
   restaurants: Restaurant[]
   locationName: string | null
   searchCenter: Coordinates | null
+  dataSource?: string
   selectedId: string | null
   loading: boolean
   onSelect: (id: string) => void
@@ -23,6 +24,7 @@ export function RestaurantList({
   restaurants,
   locationName,
   searchCenter,
+  dataSource = 'Google Places',
   selectedId,
   loading,
   onSelect,
@@ -49,10 +51,15 @@ export function RestaurantList({
         )}
         {searchCenter && (
           <p className="restaurant-panel__source">
-            Google Places · {searchCenter.lat.toFixed(5)}, {searchCenter.lng.toFixed(5)}
+            {dataSource} · {searchCenter.lat.toFixed(5)}, {searchCenter.lng.toFixed(5)}
           </p>
         )}
         {!locationName && <p>輸入任意地址後顯示該點真實周邊餐廳</p>}
+        {locationName && !loading && restaurants.length > 0 && (
+          <p className="restaurant-panel__source">
+            若看到「山海料理／金福料理」代表還在跑舊 mock，請硬重新整理
+          </p>
+        )}
       </header>
 
       {loading && (
