@@ -1,6 +1,6 @@
 # 覓食 — 美食地圖
 
-探索指定地點周邊的餐廳。使用 Google Geocoding + Places Nearby Search。
+探索指定地點周邊的餐廳。使用 Google Places Autocomplete + Nearby Search。
 
 ## 開發
 
@@ -18,8 +18,8 @@ npm run dev
 在 Google Cloud Console 啟用這 3 個即可（同一個 `VITE_GOOGLE_MAPS_API_KEY`）：
 
 1. **Maps JavaScript API** — 載入 JS SDK
-2. **Geocoding API** — 地名 → 座標
-3. **Places API (New)** — 周邊餐廳搜尋
+2. **Geocoding API** — 地名 → 座標（備援）
+3. **Places API (New)** — Autocomplete 定位 + 周邊餐廳
 
 地圖上的標記位置是用 **Leaflet + OpenStreetMap** 畫的，不需要再啟用 Maps Static / Embed 等標記專用 API。
 
@@ -35,6 +35,6 @@ Cloud Agents 使用 `.cursor/environment.json`：
 
 ## 功能
 
-- 輸入／選地點後地圖立刻跳到該座標
-- 周邊餐廳即時來自 Google Places（非寫死資料）
+- 輸入／選地點後先精準定位，地圖跳到該點
+- 周邊餐廳用 Places Nearby 硬半徑搜尋，並去除重複店家
 - 右側列表與地圖標記可互相點選同步

@@ -75,6 +75,19 @@ export function SearchBar({
     const trimmed = value.trim()
     if (!trimmed) return
     setOpen(false)
+
+    // Prefer the best autocomplete match so「台中高鐵站」不會被 geocode 成台北。
+    const best = predictions[0]
+    if (best?.placeId) {
+      onSearch({
+        query: trimmed,
+        placeId: best.placeId,
+        locationName: best.primaryText,
+      })
+      setQuery(best.primaryText)
+      return
+    }
+
     onSearch({ query: trimmed })
   }
 
@@ -91,6 +104,7 @@ export function SearchBar({
   function selectChip(label: string) {
     setQuery(label)
     setOpen(false)
+    // Let places service resolve via Autocomplete/Places (not weak geocode alone).
     onSearch({ query: label, locationName: label })
   }
 
