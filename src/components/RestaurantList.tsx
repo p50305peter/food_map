@@ -1,0 +1,95 @@
+import type { Restaurant } from '../types/restaurant'
+
+interface RestaurantListProps {
+  restaurants: Restaurant[]
+  locationName: string | null
+  selectedId: string | null
+  loading: boolean
+  onSelect: (id: string) => void
+}
+
+function formatDistance(meters: number): string {
+  if (meters < 1000) return `${meters} m`
+  return `${(meters / 1000).toFixed(1)} km`
+}
+
+function priceLabel(level: number): string {
+  return '$'.repeat(level)
+}
+
+export function RestaurantList({
+  restaurants,
+  locationName,
+  selectedId,
+  loading,
+  onSelect,
+}: RestaurantListProps) {
+  return (
+    <aside className="restaurant-panel" aria-label="周邊餐廳列表">
+      <header className="restaurant-panel__header">
+        <h2>周邊餐廳</h2>
+        {locationName && (
+          <p>
+            靠近 <span>{locationName}</span>
+            {!loading && ` · ${restaurants.length} 間`}
+          </p>
+        )}
+        {!locationName && <p>搜尋地點後顯示附近美食</p>}
+      </header>
+
+      {loading && (
+        <ul className="restaurant-list restaurant-list--skeleton" aria-busy>
+          {Array.from({ length: 5 }).map((_, i) => (
+            <li key={i} className="restaurant-item skeleton" />
+          ))}
+        </ul>
+      )}
+
+      {!loading && restaurants.length === 0 && locationName && (
+        <p className="restaurant-panel__empty">這附近暫時找不到餐廳，換個地點試試。</p>
+      )}
+
+      {!loading && restaurants.length > 0 && (
+        <ul className="restaurant-list">
+          {restaurants.map((restaurant, index) => (
+            <li key={restaurant.id}>
+              <button
+                type="button"
+                className={`restaurant-item${selectedId === restaurant.id ? ' is-selected' : ''}`}
+                onClick={() => onSelect(restaurant.id)}
+                style={{ animationDelay: `${index * 45}ms` }}
+              >
+                <div className="restaurant-item__top">
+                  <h3>{restaurant.name}</h3>
+                  <span className="restaurant-item__distance">
+                    {formatDistance(restaurant.distanceMeters)}
+                  </span>
+                </div>
+                <div className="restaurant-item__meta">
+                  <span className="restaurant-item__rating">
+                    ★ {restaurant.rating.toFixed(1)}
+                  </span>
+                  <span>({restaurant.reviewCount})</span>
+                  <span>·</span>
+                  <span>{restaurant.category}</span>
+                  <span>·</span>
+                  <span className="restaurant-item__price">
+                    {priceLabel(restaurant.priceLevel)}
+                  </span>
+                </div>
+                <div className="restaurant-item__footer">
+                  <span
+                    className={`restaurant-item__status${restaurant.openNow ? ' is-open' : ''}`}
+                  >
+                    {restaurant.openNow ? '營業中' : '休息中'}
+                  </span>
+                  <span className="restaurant-item__address">{restaurant.address}</span>
+                </div>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </aside>
+  )
+}
