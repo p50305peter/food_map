@@ -55,11 +55,6 @@ export function RestaurantList({
           </p>
         )}
         {!locationName && <p>輸入任意地址後顯示該點真實周邊餐廳</p>}
-        {locationName && !loading && restaurants.length > 0 && (
-          <p className="restaurant-panel__source">
-            若看到「山海料理／金福料理」代表還在跑舊 mock，請硬重新整理
-          </p>
-        )}
       </header>
 
       {loading && (
