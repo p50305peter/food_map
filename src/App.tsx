@@ -11,7 +11,7 @@ import {
 import type { Coordinates, PlaceQuery, Restaurant } from './types/restaurant'
 import './App.css'
 
-const DEFAULT_CENTER: Coordinates = { lat: 25.0478, lng: 121.517 }
+const DEFAULT_CENTER: Coordinates = { lat: 23.9739, lng: 120.982 }
 
 function App() {
   const [restaurants, setRestaurants] = useState<Restaurant[]>([])
@@ -140,7 +140,7 @@ function App() {
           {!hasSearched && !loading && (
             <div className="map-hero">
               <h1>輸入地點，地圖會跳過去</h1>
-              <p>周邊餐廳即時來自 Google Places，不是寫死清單</p>
+              <p>定位後用地圖硬半徑搜尋 Google 周邊餐廳，並去除重複店家</p>
             </div>
           )}
           <MapView
