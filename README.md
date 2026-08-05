@@ -35,6 +35,6 @@ Cloud Agents 使用 `.cursor/environment.json`：
 
 ## 功能
 
-- 熱門地點 chips + Google Autocomplete 可點選搜尋
-- 右側周邊餐廳可點選，地圖標記 / popup 同步
-- Places 服務：`src/services/places.ts`（Google Places API New）
+- 輸入／選地點後地圖立刻跳到該座標
+- 周邊餐廳即時來自 Google Places（非寫死資料）
+- 右側列表與地圖標記可互相點選同步
