@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { hasGoogleMapsApiKey } from './config/env'
 import { MapView } from './components/MapView'
 import { RestaurantList } from './components/RestaurantList'
 import { SearchBar } from './components/SearchBar'
+import { getApiKeyErrorMessage, hasGoogleMapsApiKey } from './config/env'
 import {
+  DATA_SOURCE,
   getSuggestedLocations,
   resolveLocation,
   searchNearbyRestaurants,
@@ -12,6 +13,7 @@ import type { Coordinates, PlaceQuery, Restaurant } from './types/restaurant'
 import './App.css'
 
 const DEFAULT_CENTER: Coordinates = { lat: 23.9739, lng: 120.982 }
+const BUILD_STAMP = 'google-rest-v1'
 
 function App() {
   const [restaurants, setRestaurants] = useState<Restaurant[]>([])
@@ -30,13 +32,13 @@ function App() {
 
   useEffect(() => {
     if (!apiReady) {
-      setError('尚未設定 VITE_GOOGLE_MAPS_API_KEY，請複製 .env.example 為 .env 並填入金鑰後重新啟動 npm run dev')
+      setError(getApiKeyErrorMessage())
     }
   }, [apiReady])
 
   async function handleSearch(params: PlaceQuery) {
     if (!apiReady) {
-      setError('尚未設定 VITE_GOOGLE_MAPS_API_KEY，請複製 .env.example 為 .env 並填入金鑰後重新啟動 npm run dev')
+      setError(getApiKeyErrorMessage())
       return
     }
 
@@ -56,14 +58,14 @@ function App() {
 
       setSearchCenter(location.coordinates)
       setMapCenter(location.coordinates)
-      setLocationName(location.name)
+      setLocationName(location.formattedAddress || location.name)
       setHasSearched(true)
 
       const result = await searchNearbyRestaurants({
         placeId: params.placeId || location.placeId,
         query: params.query,
         coordinates: location.coordinates,
-        locationName: location.name,
+        locationName: location.formattedAddress || location.name,
         radiusMeters: 2000,
       })
       if (requestId !== requestIdRef.current) return
@@ -127,16 +129,15 @@ function App() {
           )}
         </div>
 
-        <p
-          className={`api-note${apiReady ? ' is-ready' : ' is-missing'}`}
-          title={
-            apiReady
-              ? '資料來源：Google Places Nearby（非假資料）'
-              : '請在 .env 設定 VITE_GOOGLE_MAPS_API_KEY'
-          }
-        >
-          {apiReady ? 'Google Places' : '缺少 API Key'}
-        </p>
+        <div className="api-meta">
+          <p
+            className={`api-note${apiReady ? ' is-ready' : ' is-missing'}`}
+            title={apiReady ? DATA_SOURCE : getApiKeyErrorMessage()}
+          >
+            {apiReady ? DATA_SOURCE : '缺少 API Key'}
+          </p>
+          <p className="build-stamp">{BUILD_STAMP}</p>
+        </div>
       </header>
 
       <main className="workspace">
@@ -144,7 +145,7 @@ function App() {
           {!hasSearched && !loading && (
             <div className="map-hero">
               <h1>輸入任意地址找真實餐廳</h1>
-              <p>例如員林火車站、巷口門牌；定位後再查該點 2 公里內餐廳</p>
+              <p>直接呼叫 Google Geocoding / Places REST；右上角應顯示 Google Places REST</p>
             </div>
           )}
           <MapView
@@ -161,6 +162,7 @@ function App() {
           restaurants={restaurants}
           locationName={locationName}
           searchCenter={hasSearched ? searchCenter : null}
+          dataSource={DATA_SOURCE}
           selectedId={selectedId}
           loading={loading}
           onSelect={handleSelect}

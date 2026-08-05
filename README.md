@@ -1,40 +1,34 @@
 # 覓食 — 美食地圖
 
-探索指定地點周邊的餐廳。使用 Google Places Autocomplete + Nearby Search。
+任意輸入地址 → Google 解析座標 → 查該點真實周邊餐廳。
+
+## 重要
+
+沒有有效的 `VITE_GOOGLE_MAPS_API_KEY` **不會**回傳餐廳（也不會用 mock）。
+右上角應顯示 `Google Places REST` 與 build stamp `google-rest-v1`。
+若仍看到「山海料理／金福料理」，代表瀏覽器還在跑舊 bundle，請硬重新整理。
 
 ## 開發
 
 ```bash
 npm install
 cp .env.example .env
-# 在 .env 填入 VITE_GOOGLE_MAPS_API_KEY
+# 填入真實 VITE_GOOGLE_MAPS_API_KEY
 npm run dev
 ```
 
-`.env` 已列入 `.gitignore`，請勿把 API key 提交到 GitHub。可提交的只有 `.env.example`（不含真實金鑰）。
+## Google Cloud
 
-## Google Cloud 設定
+啟用：
 
-在 Google Cloud Console 啟用這 3 個即可（同一個 `VITE_GOOGLE_MAPS_API_KEY`）：
+1. Geocoding API
+2. Places API (New)
 
-1. **Maps JavaScript API** — 載入 JS SDK
-2. **Geocoding API** — 地名 → 座標（備援）
-3. **Places API (New)** — Autocomplete 定位 + 周邊餐廳
+同一個 key 即可。建議限制 HTTP referrer 與 API。
 
-地圖上的標記位置是用 **Leaflet + OpenStreetMap** 畫的，不需要再啟用 Maps Static / Embed 等標記專用 API。
+## 資料流
 
-金鑰請加上 HTTP referrer 與 API 限制（只開上面 3 個）。
-
-## Cloud Agent 環境
-
-Cloud Agents 使用 `.cursor/environment.json`：
-
-- Dockerfile 安裝 Node.js 22
-- `install` 執行 `npm install`
-- 啟動後自動開 Vite dev server（port `5173`）
-
-## 功能
-
-- 輸入／選地點後先精準定位，地圖跳到該點
-- 周邊餐廳用 Places Nearby 硬半徑搜尋，並去除重複店家
-- 右側列表與地圖標記可互相點選同步
+1. Places Autocomplete REST：把「員林火車站」解析成 placeId  
+2. Place Details REST：取得真實 lat/lng  
+3. Places Nearby REST：硬半徑查該點餐廳  
+4. Geocoding REST：僅作備援
