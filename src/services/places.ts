@@ -8,10 +8,10 @@ import type {
 } from '../types/restaurant'
 import { loadGoogleMapsLibraries } from './googleMaps'
 
-const DEFAULT_RADIUS = 1500
+const DEFAULT_RADIUS = 2000
 const MAX_RESULTS = 20
 
-/** Optional location chips only — never used as restaurant data. */
+/** Shortcut chips only — restaurants always come from Google Nearby Search. */
 export const SUGGESTED_LOCATIONS = [
   '台北車站',
   '西門町',
@@ -19,6 +19,7 @@ export const SUGGESTED_LOCATIONS = [
   '士林夜市',
   '台中高鐵站',
   '台中車站',
+  '員林火車站',
   '高雄駁二',
 ] as const
 
@@ -29,42 +30,6 @@ const FOOD_PRIMARY_TYPES = [
   'meal_takeaway',
   'meal_delivery',
   'bar',
-]
-
-/** Rough city hints so「台中」不會被解析成台北。 */
-const CITY_HINTS: Array<{ keyword: string; test: (c: Coordinates) => boolean }> = [
-  {
-    keyword: '台中',
-    test: (c) => c.lat >= 24.0 && c.lat <= 24.4 && c.lng >= 120.4 && c.lng <= 121.0,
-  },
-  {
-    keyword: '臺中',
-    test: (c) => c.lat >= 24.0 && c.lat <= 24.4 && c.lng >= 120.4 && c.lng <= 121.0,
-  },
-  {
-    keyword: '高雄',
-    test: (c) => c.lat >= 22.4 && c.lat <= 23.0 && c.lng >= 120.1 && c.lng <= 120.5,
-  },
-  {
-    keyword: '台南',
-    test: (c) => c.lat >= 22.8 && c.lat <= 23.2 && c.lng >= 120.1 && c.lng <= 120.4,
-  },
-  {
-    keyword: '臺南',
-    test: (c) => c.lat >= 22.8 && c.lat <= 23.2 && c.lng >= 120.1 && c.lng <= 120.4,
-  },
-  {
-    keyword: '台北',
-    test: (c) => c.lat >= 24.9 && c.lat <= 25.2 && c.lng >= 121.4 && c.lng <= 121.7,
-  },
-  {
-    keyword: '臺北',
-    test: (c) => c.lat >= 24.9 && c.lat <= 25.2 && c.lng >= 121.4 && c.lng <= 121.7,
-  },
-  {
-    keyword: '新北',
-    test: (c) => c.lat >= 24.8 && c.lat <= 25.3 && c.lng >= 121.3 && c.lng <= 121.9,
-  },
 ]
 
 export function getSuggestedLocations(): string[] {
@@ -88,6 +53,49 @@ function refreshSessionToken(
   sessionToken = new AutocompleteSessionToken()
 }
 
+/**
+ * Significant tokens from a Taiwan place query.
+ * e.g.「員林火車站」→ ["員林", "火車", "火車站"]
+ */
+export function extractQueryTokens(query: string): string[] {
+  const cleaned = query
+    .replace(/[，,。.\s]+/g, ' ')
+    .replace(/[市縣區鄉鎮村里路街巷弄號樓棟之]/g, ' ')
+    .trim()
+
+  const parts = cleaned.split(/\s+/).filter(Boolean)
+  const tokens = new Set<string>()
+
+  for (const part of parts) {
+    if (part.length >= 2) tokens.add(part)
+    // Also keep leading 2-3 chars for compound words like 員林火車站
+    if (part.length >= 4) {
+      tokens.add(part.slice(0, 2))
+      tokens.add(part.slice(0, 3))
+    }
+  }
+
+  return [...tokens]
+}
+
+export function tokenMatchScore(query: string, haystack: string): number {
+  const tokens = extractQueryTokens(query)
+  if (!tokens.length) return 0
+
+  let score = 0
+  let strongHits = 0
+  for (const token of tokens) {
+    if (haystack.includes(token)) {
+      score += token.length >= 3 ? 3 : 2
+      if (token.length >= 2) strongHits += 1
+    }
+  }
+
+  // Must hit at least one meaningful token (prevents Taipei fallback for 員林).
+  if (strongHits === 0) return -1
+  return score
+}
+
 export async function fetchLocationSuggestions(
   input: string,
 ): Promise<LocationSuggestion[]> {
@@ -106,24 +114,41 @@ export async function fetchLocationSuggestions(
     sessionToken: token,
   })
 
-  return (suggestions ?? []).flatMap((suggestion, index) => {
-    const prediction = suggestion.placePrediction
-    if (!prediction) return []
+  return (suggestions ?? [])
+    .flatMap((suggestion, index) => {
+      const prediction = suggestion.placePrediction
+      if (!prediction) return []
 
-    return [
-      {
-        id: prediction.placeId || `suggestion-${index}`,
-        primaryText: prediction.mainText?.text || prediction.text?.text || trimmed,
-        secondaryText: prediction.secondaryText?.text || '',
-        placeId: prediction.placeId || undefined,
-      } satisfies LocationSuggestion,
-    ]
-  })
+      const primaryText =
+        prediction.mainText?.text || prediction.text?.text || trimmed
+      const secondaryText = prediction.secondaryText?.text || ''
+      const haystack = `${primaryText} ${secondaryText}`
+      const score = tokenMatchScore(trimmed, haystack)
+      if (score < 0) return []
+
+      return [
+        {
+          id: prediction.placeId || `suggestion-${index}`,
+          primaryText,
+          secondaryText,
+          placeId: prediction.placeId || undefined,
+          score,
+        },
+      ]
+    })
+    .sort((a, b) => b.score - a.score)
+    .map((item) => ({
+      id: item.id,
+      primaryText: item.primaryText,
+      secondaryText: item.secondaryText,
+      placeId: item.placeId,
+    }))
 }
 
 export type ResolvedLocation = {
   name: string
   coordinates: Coordinates
+  placeId?: string
 }
 
 export async function resolveLocation(
@@ -138,7 +163,7 @@ export async function resolveLocation(
 }
 
 /**
- * Live nearby restaurants via Places Nearby Search with a hard radius restriction.
+ * Resolve an arbitrary address/place, then fetch real nearby restaurants.
  */
 export async function searchNearbyRestaurants(
   params: PlaceQuery,
@@ -151,9 +176,8 @@ export async function searchNearbyRestaurants(
 
   const libs = await loadGoogleMapsLibraries()
   const location = await resolveSearchLocation(libs, params)
-  assertLocationMatchesQuery(params.query || params.locationName || '', location)
-
   const places = await fetchNearbyFoodPlaces(libs, location.coordinates, radiusMeters)
+
   const restaurants = dedupeRestaurants(
     places
       .map((place) => toRestaurant(place, location.coordinates, radiusMeters))
@@ -173,7 +197,6 @@ async function fetchNearbyFoodPlaces(
   center: Coordinates,
   radiusMeters: number,
 ): Promise<google.maps.places.Place[]> {
-  // Hard restriction only — soft locationBias previously leaked Taipei results.
   const { places } = await libs.Place.searchNearby({
     fields: [
       'id',
@@ -205,41 +228,44 @@ async function resolveSearchLocation(
   params: Pick<PlaceQuery, 'query' | 'placeId' | 'coordinates' | 'locationName'>,
 ): Promise<ResolvedLocation> {
   const { query, placeId, coordinates, locationName } = params
+  const checkQuery = (query || locationName || '').trim()
 
   if (coordinates) {
     const resolved = {
       name: locationName?.trim() || query?.trim() || '選取位置',
       coordinates,
+      placeId,
     }
-    assertLocationMatchesQuery(query || locationName || '', resolved)
+    if (checkQuery) {
+      assertTokensMatch(checkQuery, resolved.name)
+    }
     return resolved
   }
 
   if (placeId) {
-    return resolveByPlaceId(libs, placeId, locationName || query)
+    const resolved = await resolveByPlaceId(libs, placeId, locationName || query)
+    assertTokensMatch(checkQuery, resolved.name)
+    return resolved
   }
 
-  const trimmed = query?.trim()
+  const trimmed = checkQuery
   if (!trimmed) {
     throw new Error('請輸入或選擇一個地點')
   }
 
-  // 1) Autocomplete top hit (best for「台中高鐵站」這類站名)
+  // Always prefer Places Autocomplete for arbitrary Taiwan addresses.
   const fromAutocomplete = await resolveByAutocomplete(libs, trimmed)
-  if (fromAutocomplete) {
-    assertLocationMatchesQuery(trimmed, fromAutocomplete)
-    return fromAutocomplete
-  }
+  if (fromAutocomplete) return fromAutocomplete
 
-  // 2) Places text search for the place itself
   const fromText = await resolveByPlaceTextSearch(libs, trimmed)
-  if (fromText) {
-    assertLocationMatchesQuery(trimmed, fromText)
-    return fromText
-  }
+  if (fromText) return fromText
 
-  // 3) Geocoding with TW restriction + city hint scoring
-  return geocodeQuery(libs.Geocoder, trimmed)
+  const fromGeocode = await geocodeQuery(libs.Geocoder, trimmed)
+  if (fromGeocode) return fromGeocode
+
+  throw new Error(
+    `找不到符合「${trimmed}」的地點。請改選下拉建議，或輸入更完整的地址（例如：彰化縣員林市員林火車站）`,
+  )
 }
 
 async function resolveByPlaceId(
@@ -257,12 +283,15 @@ async function resolveByPlaceId(
     throw new Error('無法取得此地點的座標，請換一個選項')
   }
 
+  const name =
+    place.displayName?.trim() ||
+    place.formattedAddress ||
+    fallbackName ||
+    '選取位置'
+
   return {
-    name:
-      place.displayName?.trim() ||
-      place.formattedAddress ||
-      fallbackName ||
-      '選取位置',
+    name,
+    placeId,
     coordinates: {
       lat: toLatLngNumber(place.location.lat),
       lng: toLatLngNumber(place.location.lng),
@@ -285,10 +314,28 @@ async function resolveByAutocomplete(
         sessionToken: token,
       })
 
-    const prediction = suggestions?.[0]?.placePrediction
-    if (!prediction?.placeId) return null
+    const ranked = (suggestions ?? [])
+      .map((suggestion) => {
+        const prediction = suggestion.placePrediction
+        if (!prediction?.placeId) return null
+        const haystack = `${prediction.text?.text || ''} ${prediction.mainText?.text || ''} ${prediction.secondaryText?.text || ''}`
+        const score = tokenMatchScore(query, haystack)
+        if (score < 0) return null
+        return { prediction, score }
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null)
+      .sort((a, b) => b.score - a.score)
 
-    return resolveByPlaceId(libs, prediction.placeId, prediction.text?.text || query)
+    const best = ranked[0]
+    if (!best) return null
+
+    const resolved = await resolveByPlaceId(
+      libs,
+      best.prediction.placeId,
+      best.prediction.text?.text || query,
+    )
+    assertTokensMatch(query, `${resolved.name}`)
+    return resolved
   } catch {
     return null
   }
@@ -302,11 +349,10 @@ async function resolveByPlaceTextSearch(
     const { places } = await libs.Place.searchByText({
       textQuery: query,
       fields: ['id', 'displayName', 'formattedAddress', 'location'],
-      maxResultCount: 5,
+      maxResultCount: 8,
       language: 'zh-TW',
       region: 'tw',
       locationBias: {
-        // Bias to Taiwan island, not a city.
         west: 119.3,
         south: 21.7,
         east: 122.1,
@@ -314,20 +360,29 @@ async function resolveByPlaceTextSearch(
       },
     })
 
-    const candidates = (places ?? [])
+    const ranked = (places ?? [])
       .map((place) => {
         if (!place.location) return null
+        const name = place.displayName?.trim() || place.formattedAddress || query
+        const haystack = `${name} ${place.formattedAddress || ''}`
+        const score = tokenMatchScore(query, haystack)
+        if (score < 0) return null
         return {
-          name: place.displayName?.trim() || place.formattedAddress || query,
-          coordinates: {
-            lat: toLatLngNumber(place.location.lat),
-            lng: toLatLngNumber(place.location.lng),
-          },
-        } satisfies ResolvedLocation
+          score,
+          resolved: {
+            name,
+            placeId: place.id || undefined,
+            coordinates: {
+              lat: toLatLngNumber(place.location.lat),
+              lng: toLatLngNumber(place.location.lng),
+            },
+          } satisfies ResolvedLocation,
+        }
       })
-      .filter((item): item is ResolvedLocation => item !== null)
+      .filter((item): item is NonNullable<typeof item> => item !== null)
+      .sort((a, b) => b.score - a.score)
 
-    return pickBestLocationCandidate(query, candidates)
+    return ranked[0]?.resolved ?? null
   } catch {
     return null
   }
@@ -336,7 +391,7 @@ async function resolveByPlaceTextSearch(
 async function geocodeQuery(
   Geocoder: typeof google.maps.Geocoder,
   query: string,
-): Promise<ResolvedLocation> {
+): Promise<ResolvedLocation | null> {
   const geocoder = new Geocoder()
   const response = await geocoder.geocode({
     address: query,
@@ -345,67 +400,34 @@ async function geocodeQuery(
     componentRestrictions: { country: 'TW' },
   })
 
-  const candidates = (response.results ?? [])
+  const ranked = (response.results ?? [])
     .map((result) => {
       if (!result.geometry?.location) return null
+      const name = result.formatted_address || query
+      const score = tokenMatchScore(query, name)
+      if (score < 0) return null
       return {
-        name: result.formatted_address || query,
-        coordinates: {
-          lat: result.geometry.location.lat(),
-          lng: result.geometry.location.lng(),
-        },
-      } satisfies ResolvedLocation
+        score,
+        resolved: {
+          name,
+          coordinates: {
+            lat: result.geometry.location.lat(),
+            lng: result.geometry.location.lng(),
+          },
+        } satisfies ResolvedLocation,
+      }
     })
-    .filter((item): item is ResolvedLocation => item !== null)
-
-  const best = pickBestLocationCandidate(query, candidates)
-  if (!best) {
-    throw new Error(`找不到地點「${query}」，請換個關鍵字或從建議清單選擇`)
-  }
-  return best
-}
-
-function pickBestLocationCandidate(
-  query: string,
-  candidates: ResolvedLocation[],
-): ResolvedLocation | null {
-  if (!candidates.length) return null
-
-  const scored = candidates
-    .map((candidate) => ({
-      candidate,
-      score: scoreLocationCandidate(query, candidate),
-    }))
-    .filter((item) => item.score >= 0)
+    .filter((item): item is NonNullable<typeof item> => item !== null)
     .sort((a, b) => b.score - a.score)
 
-  return scored[0]?.candidate ?? null
+  return ranked[0]?.resolved ?? null
 }
 
-function scoreLocationCandidate(query: string, candidate: ResolvedLocation): number {
-  const hint = CITY_HINTS.find((item) => query.includes(item.keyword))
-  if (hint && !hint.test(candidate.coordinates)) {
-    // Hard reject mismatched city (e.g. query has 台中 but point is Taipei).
-    return -1
-  }
-
-  let score = 1
-  const name = candidate.name.toLowerCase()
-  const normalizedQuery = query.toLowerCase()
-
-  if (name.includes(normalizedQuery)) score += 5
-  for (const token of query.split(/\s+/).filter(Boolean)) {
-    if (candidate.name.includes(token)) score += 2
-  }
-  if (hint && hint.test(candidate.coordinates)) score += 8
-  return score
-}
-
-function assertLocationMatchesQuery(query: string, location: ResolvedLocation): void {
-  const hint = CITY_HINTS.find((item) => query.includes(item.keyword))
-  if (hint && !hint.test(location.coordinates)) {
+function assertTokensMatch(query: string, haystack: string): void {
+  if (!query.trim()) return
+  if (tokenMatchScore(query, haystack) < 0) {
     throw new Error(
-      `「${query}」定位結果不在預期城市（目前落到 ${location.coordinates.lat.toFixed(3)}, ${location.coordinates.lng.toFixed(3)}）。請改從下拉建議選擇完整地名。`,
+      `定位結果「${haystack}」與搜尋「${query}」不符。請從下拉建議選擇正確地點。`,
     )
   }
 }
@@ -451,7 +473,6 @@ function dedupeRestaurants(restaurants: Restaurant[]): Restaurant[] {
   for (const restaurant of restaurants) {
     const idKey = restaurant.id.trim()
     const nameKey = `${restaurant.name.trim().toLowerCase()}|${restaurant.coordinates.lat.toFixed(4)}|${restaurant.coordinates.lng.toFixed(4)}`
-
     if (byId.has(idKey) || byNameCoord.has(nameKey)) continue
     byId.add(idKey)
     byNameCoord.add(nameKey)

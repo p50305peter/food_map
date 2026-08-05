@@ -30,13 +30,13 @@ function App() {
 
   useEffect(() => {
     if (!apiReady) {
-      setError('尚未設定 VITE_GOOGLE_MAPS_API_KEY，請複製 .env.example 為 .env 並填入金鑰')
+      setError('尚未設定 VITE_GOOGLE_MAPS_API_KEY，請複製 .env.example 為 .env 並填入金鑰後重新啟動 npm run dev')
     }
   }, [apiReady])
 
   async function handleSearch(params: PlaceQuery) {
     if (!apiReady) {
-      setError('尚未設定 VITE_GOOGLE_MAPS_API_KEY，請複製 .env.example 為 .env 並填入金鑰')
+      setError('尚未設定 VITE_GOOGLE_MAPS_API_KEY，請複製 .env.example 為 .env 並填入金鑰後重新啟動 npm run dev')
       return
     }
 
@@ -51,7 +51,6 @@ function App() {
     if (label) setActiveQuery(label)
 
     try {
-      // Jump the map as soon as the place is resolved, before restaurant fetch.
       const location = await resolveLocation(params)
       if (requestId !== requestIdRef.current) return
 
@@ -61,10 +60,11 @@ function App() {
       setHasSearched(true)
 
       const result = await searchNearbyRestaurants({
-        ...params,
+        placeId: params.placeId || location.placeId,
+        query: params.query,
         coordinates: location.coordinates,
         locationName: location.name,
-        radiusMeters: 1500,
+        radiusMeters: 2000,
       })
       if (requestId !== requestIdRef.current) return
 
@@ -74,6 +74,10 @@ function App() {
       setRestaurants(result.restaurants)
       setFocusMode('search')
       setSelectedId(null)
+
+      if (result.restaurants.length === 0) {
+        setError('此地點附近目前找不到餐廳，可換個更精確的地址再試')
+      }
     } catch (err) {
       if (requestId !== requestIdRef.current) return
       setError(err instanceof Error ? err.message : '搜尋失敗，請稍後再試')
@@ -127,7 +131,7 @@ function App() {
           className={`api-note${apiReady ? ' is-ready' : ' is-missing'}`}
           title={
             apiReady
-              ? '依輸入地點即時查 Google Places，非寫死資料'
+              ? '資料來源：Google Places Nearby（非假資料）'
               : '請在 .env 設定 VITE_GOOGLE_MAPS_API_KEY'
           }
         >
@@ -139,8 +143,8 @@ function App() {
         <section className="map-section" aria-label="地圖">
           {!hasSearched && !loading && (
             <div className="map-hero">
-              <h1>輸入地點，地圖會跳過去</h1>
-              <p>定位後用地圖硬半徑搜尋 Google 周邊餐廳，並去除重複店家</p>
+              <h1>輸入任意地址找真實餐廳</h1>
+              <p>例如員林火車站、巷口門牌；定位後再查該點 2 公里內餐廳</p>
             </div>
           )}
           <MapView
@@ -156,6 +160,7 @@ function App() {
         <RestaurantList
           restaurants={restaurants}
           locationName={locationName}
+          searchCenter={hasSearched ? searchCenter : null}
           selectedId={selectedId}
           loading={loading}
           onSelect={handleSelect}

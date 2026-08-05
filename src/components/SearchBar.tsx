@@ -23,8 +23,10 @@ export function SearchBar({
   const [open, setOpen] = useState(false)
   const [highlight, setHighlight] = useState(-1)
   const [suggesting, setSuggesting] = useState(false)
+  const [resolving, setResolving] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const listId = useId()
+  const busy = loading || resolving
 
   useEffect(() => {
     if (activeQuery) setQuery(activeQuery)
@@ -71,41 +73,50 @@ export function SearchBar({
     return () => document.removeEventListener('mousedown', handlePointerDown)
   }, [])
 
-  function submitText(value: string) {
-    const trimmed = value.trim()
+  async function resolveAndSearch(rawQuery: string, preferred?: LocationSuggestion) {
+    const trimmed = rawQuery.trim()
     if (!trimmed) return
+
     setOpen(false)
+    setResolving(true)
+    try {
+      if (preferred?.placeId) {
+        setQuery(preferred.primaryText)
+        onSearch({
+          query: trimmed,
+          placeId: preferred.placeId,
+          locationName: preferred.primaryText,
+        })
+        return
+      }
 
-    // Prefer the best autocomplete match so「台中高鐵站」不會被 geocode 成台北。
-    const best = predictions[0]
-    if (best?.placeId) {
-      onSearch({
-        query: trimmed,
-        placeId: best.placeId,
-        locationName: best.primaryText,
-      })
-      setQuery(best.primaryText)
-      return
+      // Always refresh autocomplete on submit so arbitrary addresses get a placeId.
+      const fresh = await fetchLocationSuggestions(trimmed)
+      const best = fresh[0]
+      if (best?.placeId) {
+        setQuery(best.primaryText)
+        setPredictions(fresh)
+        onSearch({
+          query: trimmed,
+          placeId: best.placeId,
+          locationName: best.primaryText,
+        })
+        return
+      }
+
+      onSearch({ query: trimmed, locationName: trimmed })
+    } finally {
+      setResolving(false)
     }
-
-    onSearch({ query: trimmed })
   }
 
   function selectPrediction(item: LocationSuggestion) {
-    setQuery(item.primaryText)
-    setOpen(false)
-    onSearch({
-      query: item.primaryText,
-      placeId: item.placeId,
-      locationName: item.primaryText,
-    })
+    void resolveAndSearch(item.primaryText, item)
   }
 
   function selectChip(label: string) {
     setQuery(label)
-    setOpen(false)
-    // Let places service resolve via Autocomplete/Places (not weak geocode alone).
-    onSearch({ query: label, locationName: label })
+    void resolveAndSearch(label)
   }
 
   function handleSubmit(event: FormEvent) {
@@ -114,7 +125,7 @@ export function SearchBar({
       selectPrediction(predictions[highlight])
       return
     }
-    submitText(query)
+    void resolveAndSearch(query)
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -168,9 +179,9 @@ export function SearchBar({
             }}
             onFocus={() => setOpen(true)}
             onKeyDown={handleKeyDown}
-            placeholder="輸入任意地點，地圖會跳過去找周邊餐廳"
+            placeholder="輸入任意地址，例如：員林火車站"
             autoComplete="off"
-            disabled={loading}
+            disabled={busy}
             role="combobox"
             aria-expanded={showDropdown}
             aria-controls={listId}
@@ -204,9 +215,9 @@ export function SearchBar({
         <button
           type="submit"
           className="search-bar__submit"
-          disabled={loading || !query.trim()}
+          disabled={busy || !query.trim()}
         >
-          {loading ? '搜尋中…' : '找餐廳'}
+          {busy ? '搜尋中…' : '找餐廳'}
         </button>
       </form>
 
@@ -217,7 +228,7 @@ export function SearchBar({
             type="button"
             className={`search-chip${activeQuery === label ? ' is-active' : ''}`}
             onClick={() => selectChip(label)}
-            disabled={loading}
+            disabled={busy}
           >
             {label}
           </button>
