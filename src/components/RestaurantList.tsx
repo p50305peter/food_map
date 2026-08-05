@@ -66,11 +66,15 @@ export function RestaurantList({
                   </span>
                 </div>
                 <div className="restaurant-item__meta">
-                  <span className="restaurant-item__rating">
-                    ★ {restaurant.rating.toFixed(1)}
-                  </span>
-                  <span>({restaurant.reviewCount})</span>
-                  <span>·</span>
+                  {restaurant.rating > 0 ? (
+                    <>
+                      <span className="restaurant-item__rating">
+                        ★ {restaurant.rating.toFixed(1)}
+                      </span>
+                      <span>({restaurant.reviewCount})</span>
+                      <span>·</span>
+                    </>
+                  ) : null}
                   <span>{restaurant.category}</span>
                   <span>·</span>
                   <span className="restaurant-item__price">
