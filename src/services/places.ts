@@ -1,11 +1,17 @@
 import { hasGoogleMapsApiKey } from '../config/env'
-import type { Coordinates, PlaceQuery, Restaurant, SearchResult } from '../types/restaurant'
+import type {
+  Coordinates,
+  LocationSuggestion,
+  PlaceQuery,
+  Restaurant,
+  SearchResult,
+} from '../types/restaurant'
 import { loadGoogleMapsLibraries } from './googleMaps'
 
 const DEFAULT_RADIUS = 1500
 const MAX_RESULTS = 20
 
-/** Search suggestions only (not mock restaurant data). */
+/** Quick-pick chips shown under the search box. */
 export const SUGGESTED_LOCATIONS = [
   '台北車站',
   '西門町',
@@ -23,28 +29,93 @@ export function getSuggestedLocations(): string[] {
   return [...SUGGESTED_LOCATIONS]
 }
 
+let sessionToken: google.maps.places.AutocompleteSessionToken | null = null
+
+async function getSessionToken(
+  AutocompleteSessionToken: typeof google.maps.places.AutocompleteSessionToken,
+): Promise<google.maps.places.AutocompleteSessionToken> {
+  if (!sessionToken) {
+    sessionToken = new AutocompleteSessionToken()
+  }
+  return sessionToken
+}
+
+function refreshSessionToken(
+  AutocompleteSessionToken: typeof google.maps.places.AutocompleteSessionToken,
+): void {
+  sessionToken = new AutocompleteSessionToken()
+}
+
 /**
- * Geocode a place name, then search nearby restaurants via Google Places API (New).
+ * Autocomplete place suggestions as the user types.
+ */
+export async function fetchLocationSuggestions(
+  input: string,
+): Promise<LocationSuggestion[]> {
+  const trimmed = input.trim()
+  if (!trimmed || !hasGoogleMapsApiKey()) return []
+
+  const { AutocompleteSuggestion, AutocompleteSessionToken } =
+    await loadGoogleMapsLibraries()
+  const token = await getSessionToken(AutocompleteSessionToken)
+
+  const { suggestions } = await AutocompleteSuggestion.fetchAutocompleteSuggestions({
+    input: trimmed,
+    language: 'zh-TW',
+    region: 'tw',
+    includedRegionCodes: ['tw'],
+    sessionToken: token,
+  })
+
+  return (suggestions ?? [])
+    .flatMap((suggestion, index) => {
+      const prediction = suggestion.placePrediction
+      if (!prediction) return []
+
+      const primaryText =
+        prediction.mainText?.text ||
+        prediction.text?.text ||
+        trimmed
+      const secondaryText = prediction.secondaryText?.text || ''
+
+      return [
+        {
+          id: prediction.placeId || `suggestion-${index}`,
+          primaryText,
+          secondaryText,
+          placeId: prediction.placeId || undefined,
+        } satisfies LocationSuggestion,
+      ]
+    })
+}
+
+/**
+ * Resolve a selected location, then search nearby restaurants.
  */
 export async function searchNearbyRestaurants(
   params: PlaceQuery,
 ): Promise<SearchResult> {
-  const { query, radiusMeters = DEFAULT_RADIUS } = params
-  const trimmed = query.trim()
-
-  if (!trimmed) {
-    throw new Error('請輸入地點名稱')
-  }
+  const {
+    query,
+    placeId,
+    coordinates: knownCoordinates,
+    locationName: knownName,
+    radiusMeters = DEFAULT_RADIUS,
+  } = params
 
   if (!hasGoogleMapsApiKey()) {
     throw new Error('尚未設定 VITE_GOOGLE_MAPS_API_KEY，請複製 .env.example 為 .env 並填入金鑰')
   }
 
-  const { Geocoder, Place, SearchNearbyRankPreference } =
-    await loadGoogleMapsLibraries()
+  const libs = await loadGoogleMapsLibraries()
+  const location = await resolveSearchLocation(libs, {
+    query,
+    placeId,
+    coordinates: knownCoordinates,
+    locationName: knownName,
+  })
 
-  const location = await geocodeQuery(Geocoder, trimmed)
-  const { places } = await Place.searchNearby({
+  const { places } = await libs.Place.searchNearby({
     fields: [
       'id',
       'displayName',
@@ -63,7 +134,7 @@ export async function searchNearbyRestaurants(
     },
     includedPrimaryTypes: ['restaurant'],
     maxResultCount: MAX_RESULTS,
-    rankPreference: SearchNearbyRankPreference.DISTANCE,
+    rankPreference: libs.SearchNearbyRankPreference.DISTANCE,
     language: 'zh-TW',
     region: 'tw',
   })
@@ -78,6 +149,52 @@ export async function searchNearbyRestaurants(
     locationName: location.name,
     restaurants,
   }
+}
+
+async function resolveSearchLocation(
+  libs: Awaited<ReturnType<typeof loadGoogleMapsLibraries>>,
+  params: Pick<PlaceQuery, 'query' | 'placeId' | 'coordinates' | 'locationName'>,
+): Promise<{ name: string; coordinates: Coordinates }> {
+  const { query, placeId, coordinates, locationName } = params
+
+  if (coordinates) {
+    return {
+      name: locationName?.trim() || query?.trim() || '選取位置',
+      coordinates,
+    }
+  }
+
+  if (placeId) {
+    const place = new libs.Place({ id: placeId })
+    await place.fetchFields({
+      fields: ['displayName', 'formattedAddress', 'location'],
+    })
+    refreshSessionToken(libs.AutocompleteSessionToken)
+
+    if (!place.location) {
+      throw new Error('無法取得此地點的座標，請換一個選項')
+    }
+
+    return {
+      name:
+        place.displayName?.trim() ||
+        place.formattedAddress ||
+        locationName ||
+        query ||
+        '選取位置',
+      coordinates: {
+        lat: toLatLngNumber(place.location.lat),
+        lng: toLatLngNumber(place.location.lng),
+      },
+    }
+  }
+
+  const trimmed = query?.trim()
+  if (!trimmed) {
+    throw new Error('請輸入或選擇一個地點')
+  }
+
+  return geocodeQuery(libs.Geocoder, trimmed)
 }
 
 async function geocodeQuery(
@@ -127,7 +244,7 @@ function toRestaurant(
     reviewCount: place.userRatingCount ?? 0,
     priceLevel: mapPriceLevel(place.priceLevel),
     address: place.formattedAddress || '地址未提供',
-    distanceMeters: Math.round(distanceMeters(center, coordinates)),
+    distanceMeters: Math.round(haversineMeters(center, coordinates)),
     coordinates,
     openNow: isOpenNow(place),
   }
@@ -201,7 +318,7 @@ function toRad(deg: number): number {
   return (deg * Math.PI) / 180
 }
 
-function distanceMeters(a: Coordinates, b: Coordinates): number {
+function haversineMeters(a: Coordinates, b: Coordinates): number {
   const R = 6371000
   const dLat = toRad(b.lat - a.lat)
   const dLng = toRad(b.lng - a.lng)

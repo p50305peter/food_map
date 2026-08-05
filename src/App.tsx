@@ -4,7 +4,7 @@ import { MapView } from './components/MapView'
 import { RestaurantList } from './components/RestaurantList'
 import { SearchBar } from './components/SearchBar'
 import { getSuggestedLocations, searchNearbyRestaurants } from './services/places'
-import type { Coordinates, Restaurant } from './types/restaurant'
+import type { Coordinates, PlaceQuery, Restaurant } from './types/restaurant'
 import './App.css'
 
 const DEFAULT_CENTER: Coordinates = { lat: 25.0478, lng: 121.517 }
@@ -14,6 +14,7 @@ function App() {
   const [searchCenter, setSearchCenter] = useState<Coordinates>(DEFAULT_CENTER)
   const [mapCenter, setMapCenter] = useState<Coordinates>(DEFAULT_CENTER)
   const [locationName, setLocationName] = useState<string | null>(null)
+  const [activeQuery, setActiveQuery] = useState<string | null>('台北車站')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -26,36 +27,40 @@ function App() {
       setError('尚未設定 VITE_GOOGLE_MAPS_API_KEY，請複製 .env.example 為 .env 並填入金鑰')
       return
     }
-    void handleSearch('台北車站')
+    void handleSearch({ query: '台北車站', locationName: '台北車站' })
     // Mount-only initial search
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiReady])
 
-  async function handleSearch(query: string) {
+  async function handleSearch(params: PlaceQuery) {
     if (!apiReady) {
       setError('尚未設定 VITE_GOOGLE_MAPS_API_KEY，請複製 .env.example 為 .env 並填入金鑰')
       return
     }
 
+    const label = params.locationName || params.query || ''
     setLoading(true)
     setError(null)
     setSelectedId(null)
+    if (label) setActiveQuery(label)
 
     try {
-      const result = await searchNearbyRestaurants({ query, radiusMeters: 1500 })
+      const result = await searchNearbyRestaurants({
+        ...params,
+        radiusMeters: 1500,
+      })
       startTransition(() => {
         setSearchCenter(result.location)
         setMapCenter(result.location)
         setLocationName(result.locationName)
         setRestaurants(result.restaurants)
         setHasSearched(true)
-        if (result.restaurants[0]) {
-          setSelectedId(result.restaurants[0].id)
-        }
+        setSelectedId(null)
       })
     } catch (err) {
       setError(err instanceof Error ? err.message : '搜尋失敗，請稍後再試')
       setRestaurants([])
+      setHasSearched(true)
     } finally {
       setLoading(false)
     }
@@ -88,6 +93,7 @@ function App() {
             loading={loading}
             onSearch={handleSearch}
             initialQuery="台北車站"
+            activeQuery={activeQuery}
           />
           {error && (
             <p className="search-error" role="alert">
@@ -100,7 +106,7 @@ function App() {
           className={`api-note${apiReady ? ' is-ready' : ' is-missing'}`}
           title={
             apiReady
-              ? '使用 Google Geocoding + Places Nearby Search'
+              ? '使用 Google Autocomplete + Geocoding + Places Nearby Search'
               : '請在 .env 設定 VITE_GOOGLE_MAPS_API_KEY'
           }
         >
@@ -113,7 +119,7 @@ function App() {
           {!hasSearched && !loading && (
             <div className="map-hero">
               <h1>探索你身邊的味道</h1>
-              <p>輸入地點，立刻看見周邊餐廳</p>
+              <p>選擇地點後，點右側餐廳即可在地圖標記</p>
             </div>
           )}
           <MapView

@@ -3,14 +3,18 @@ import { getGoogleMapsApiKey } from '../config/env'
 
 let configured = false
 
-/**
- * Configure and load Google Maps JS libraries once per session.
- */
-export async function loadGoogleMapsLibraries(): Promise<{
+export type GoogleMapsLibraries = {
   Geocoder: typeof google.maps.Geocoder
   Place: typeof google.maps.places.Place
   SearchNearbyRankPreference: typeof google.maps.places.SearchNearbyRankPreference
-}> {
+  AutocompleteSuggestion: typeof google.maps.places.AutocompleteSuggestion
+  AutocompleteSessionToken: typeof google.maps.places.AutocompleteSessionToken
+}
+
+/**
+ * Configure and load Google Maps JS libraries once per session.
+ */
+export async function loadGoogleMapsLibraries(): Promise<GoogleMapsLibraries> {
   const key = getGoogleMapsApiKey()
   if (!key) {
     throw new Error('尚未設定 VITE_GOOGLE_MAPS_API_KEY，請複製 .env.example 為 .env 並填入金鑰')
@@ -26,10 +30,21 @@ export async function loadGoogleMapsLibraries(): Promise<{
     configured = true
   }
 
-  const [{ Geocoder }, { Place, SearchNearbyRankPreference }] = await Promise.all([
-    importLibrary('geocoding'),
-    importLibrary('places'),
-  ])
+  const [
+    { Geocoder },
+    {
+      Place,
+      SearchNearbyRankPreference,
+      AutocompleteSuggestion,
+      AutocompleteSessionToken,
+    },
+  ] = await Promise.all([importLibrary('geocoding'), importLibrary('places')])
 
-  return { Geocoder, Place, SearchNearbyRankPreference }
+  return {
+    Geocoder,
+    Place,
+    SearchNearbyRankPreference,
+    AutocompleteSuggestion,
+    AutocompleteSessionToken,
+  }
 }
