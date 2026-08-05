@@ -9,6 +9,14 @@ npm install
 npm run dev
 ```
 
+## Cloud Agent 環境
+
+Cloud Agents 使用 `.cursor/environment.json`：
+
+- Dockerfile 安裝 Node.js 22
+- `install` 執行 `npm install`
+- 啟動後自動開 Vite dev server（port `5173`）
+
 ## 功能
 
 - 依地點名稱搜尋周邊餐廳
