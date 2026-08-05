@@ -21,18 +21,49 @@ function restaurantIcon(selected: boolean) {
   })
 }
 
-function MapController({
+function MapFocus({
   center,
-  zoom,
+  restaurants,
+  selectedId,
+  mode,
 }: {
   center: Coordinates
-  zoom: number
+  restaurants: Restaurant[]
+  selectedId: string | null
+  mode: 'search' | 'select'
 }) {
   const map = useMap()
 
   useEffect(() => {
-    map.flyTo([center.lat, center.lng], zoom, { duration: 0.85 })
-  }, [center.lat, center.lng, zoom, map])
+    if (mode === 'select' && selectedId) {
+      const selected = restaurants.find((item) => item.id === selectedId)
+      if (selected) {
+        map.flyTo(
+          [selected.coordinates.lat, selected.coordinates.lng],
+          Math.max(map.getZoom(), 16),
+          { duration: 0.7 },
+        )
+      }
+      return
+    }
+
+    if (restaurants.length === 0) {
+      map.flyTo([center.lat, center.lng], 15, { duration: 0.85 })
+      return
+    }
+
+    const bounds = L.latLngBounds([
+      [center.lat, center.lng],
+      ...restaurants.map(
+        (restaurant) =>
+          [restaurant.coordinates.lat, restaurant.coordinates.lng] as [
+            number,
+            number,
+          ],
+      ),
+    ])
+    map.flyToBounds(bounds.pad(0.18), { duration: 0.85, maxZoom: 16 })
+  }, [center.lat, center.lng, restaurants, selectedId, mode, map])
 
   return null
 }
@@ -83,6 +114,7 @@ interface MapViewProps {
   searchCenter: Coordinates
   restaurants: Restaurant[]
   selectedId: string | null
+  focusMode: 'search' | 'select'
   onSelect: (id: string) => void
 }
 
@@ -91,6 +123,7 @@ export function MapView({
   searchCenter,
   restaurants,
   selectedId,
+  focusMode,
   onSelect,
 }: MapViewProps) {
   const [ready, setReady] = useState(false)
@@ -116,13 +149,22 @@ export function MapView({
           url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>'
         />
-        <MapController center={center} zoom={15} />
-        <Marker position={[searchCenter.lat, searchCenter.lng]} icon={userIcon}>
+        <MapFocus
+          center={searchCenter}
+          restaurants={restaurants}
+          selectedId={selectedId}
+          mode={focusMode}
+        />
+        <Marker
+          key={`search-${searchCenter.lat}-${searchCenter.lng}`}
+          position={[searchCenter.lat, searchCenter.lng]}
+          icon={userIcon}
+        >
           <Popup>搜尋中心</Popup>
         </Marker>
         {restaurants.map((restaurant) => (
           <RestaurantMarker
-            key={restaurant.id}
+            key={`${restaurant.id}-${restaurant.coordinates.lat}-${restaurant.coordinates.lng}`}
             restaurant={restaurant}
             selected={restaurant.id === selectedId}
             onSelect={onSelect}

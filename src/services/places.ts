@@ -11,19 +11,24 @@ import { loadGoogleMapsLibraries } from './googleMaps'
 const DEFAULT_RADIUS = 1500
 const MAX_RESULTS = 20
 
-/** Quick-pick chips shown under the search box. */
+/** Optional quick-pick chips only — restaurants themselves always come from Google. */
 export const SUGGESTED_LOCATIONS = [
   '台北車站',
   '西門町',
   '信義區',
-  '東區',
   '士林夜市',
-  '中山區',
-  '大安區',
-  '板橋',
   '台中車站',
   '高雄駁二',
 ] as const
+
+const FOOD_PRIMARY_TYPES = [
+  'restaurant',
+  'cafe',
+  'bakery',
+  'meal_takeaway',
+  'meal_delivery',
+  'bar',
+]
 
 export function getSuggestedLocations(): string[] {
   return [...SUGGESTED_LOCATIONS]
@@ -67,79 +72,62 @@ export async function fetchLocationSuggestions(
     sessionToken: token,
   })
 
-  return (suggestions ?? [])
-    .flatMap((suggestion, index) => {
-      const prediction = suggestion.placePrediction
-      if (!prediction) return []
+  return (suggestions ?? []).flatMap((suggestion, index) => {
+    const prediction = suggestion.placePrediction
+    if (!prediction) return []
 
-      const primaryText =
-        prediction.mainText?.text ||
-        prediction.text?.text ||
-        trimmed
-      const secondaryText = prediction.secondaryText?.text || ''
+    const primaryText =
+      prediction.mainText?.text || prediction.text?.text || trimmed
+    const secondaryText = prediction.secondaryText?.text || ''
 
-      return [
-        {
-          id: prediction.placeId || `suggestion-${index}`,
-          primaryText,
-          secondaryText,
-          placeId: prediction.placeId || undefined,
-        } satisfies LocationSuggestion,
-      ]
-    })
+    return [
+      {
+        id: prediction.placeId || `suggestion-${index}`,
+        primaryText,
+        secondaryText,
+        placeId: prediction.placeId || undefined,
+      } satisfies LocationSuggestion,
+    ]
+  })
+}
+
+export type ResolvedLocation = {
+  name: string
+  coordinates: Coordinates
 }
 
 /**
- * Resolve a selected location, then search nearby restaurants.
+ * Resolve user input / selected place into coordinates (map jump target).
+ */
+export async function resolveLocation(
+  params: Pick<PlaceQuery, 'query' | 'placeId' | 'coordinates' | 'locationName'>,
+): Promise<ResolvedLocation> {
+  if (!hasGoogleMapsApiKey()) {
+    throw new Error('尚未設定 VITE_GOOGLE_MAPS_API_KEY，請複製 .env.example 為 .env 並填入金鑰')
+  }
+
+  const libs = await loadGoogleMapsLibraries()
+  return resolveSearchLocation(libs, params)
+}
+
+/**
+ * Search live nearby food places from Google around a resolved location.
+ * Results are never hardcoded — always from Places API.
  */
 export async function searchNearbyRestaurants(
   params: PlaceQuery,
 ): Promise<SearchResult> {
-  const {
-    query,
-    placeId,
-    coordinates: knownCoordinates,
-    locationName: knownName,
-    radiusMeters = DEFAULT_RADIUS,
-  } = params
+  const { radiusMeters = DEFAULT_RADIUS } = params
 
   if (!hasGoogleMapsApiKey()) {
     throw new Error('尚未設定 VITE_GOOGLE_MAPS_API_KEY，請複製 .env.example 為 .env 並填入金鑰')
   }
 
   const libs = await loadGoogleMapsLibraries()
-  const location = await resolveSearchLocation(libs, {
-    query,
-    placeId,
-    coordinates: knownCoordinates,
-    locationName: knownName,
-  })
+  const location = await resolveSearchLocation(libs, params)
+  const places = await fetchNearbyFoodPlaces(libs, location.coordinates, radiusMeters)
 
-  const { places } = await libs.Place.searchNearby({
-    fields: [
-      'id',
-      'displayName',
-      'location',
-      'formattedAddress',
-      'rating',
-      'userRatingCount',
-      'priceLevel',
-      'businessStatus',
-      'types',
-      'regularOpeningHours',
-    ],
-    locationRestriction: {
-      center: location.coordinates,
-      radius: radiusMeters,
-    },
-    includedPrimaryTypes: ['restaurant'],
-    maxResultCount: MAX_RESULTS,
-    rankPreference: libs.SearchNearbyRankPreference.DISTANCE,
-    language: 'zh-TW',
-    region: 'tw',
-  })
-
-  const restaurants = (places ?? [])
+  const restaurants = places
     .map((place) => toRestaurant(place, location.coordinates))
     .filter((restaurant): restaurant is Restaurant => restaurant !== null)
     .sort((a, b) => a.distanceMeters - b.distanceMeters)
@@ -151,10 +139,64 @@ export async function searchNearbyRestaurants(
   }
 }
 
+async function fetchNearbyFoodPlaces(
+  libs: Awaited<ReturnType<typeof loadGoogleMapsLibraries>>,
+  center: Coordinates,
+  radiusMeters: number,
+): Promise<google.maps.places.Place[]> {
+  const fields = [
+    'id',
+    'displayName',
+    'location',
+    'formattedAddress',
+    'rating',
+    'userRatingCount',
+    'priceLevel',
+    'businessStatus',
+    'types',
+    'regularOpeningHours',
+  ]
+
+  // Prefer text search biased to the resolved point — changes clearly with each location.
+  try {
+    const { places } = await libs.Place.searchByText({
+      textQuery: '餐廳',
+      fields,
+      includedType: 'restaurant',
+      locationBias: {
+        center,
+        radius: radiusMeters,
+      },
+      maxResultCount: MAX_RESULTS,
+      language: 'zh-TW',
+      region: 'tw',
+      rankPreference: 'DISTANCE',
+    })
+    if (places?.length) return places
+  } catch {
+    // Fall through to nearby search.
+  }
+
+  const { places } = await libs.Place.searchNearby({
+    fields,
+    locationRestriction: {
+      center,
+      radius: radiusMeters,
+    },
+    includedPrimaryTypes: FOOD_PRIMARY_TYPES,
+    maxResultCount: MAX_RESULTS,
+    rankPreference: libs.SearchNearbyRankPreference.DISTANCE,
+    language: 'zh-TW',
+    region: 'tw',
+  })
+
+  return places ?? []
+}
+
 async function resolveSearchLocation(
   libs: Awaited<ReturnType<typeof loadGoogleMapsLibraries>>,
   params: Pick<PlaceQuery, 'query' | 'placeId' | 'coordinates' | 'locationName'>,
-): Promise<{ name: string; coordinates: Coordinates }> {
+): Promise<ResolvedLocation> {
   const { query, placeId, coordinates, locationName } = params
 
   if (coordinates) {
@@ -200,7 +242,7 @@ async function resolveSearchLocation(
 async function geocodeQuery(
   Geocoder: typeof google.maps.Geocoder,
   query: string,
-): Promise<{ name: string; coordinates: Coordinates }> {
+): Promise<ResolvedLocation> {
   const geocoder = new Geocoder()
   const response = await geocoder.geocode({
     address: query,
@@ -234,17 +276,21 @@ function toRestaurant(
     lng: toLatLngNumber(location.lng),
   }
 
+  // Drop far outliers if text search bias leaked distant results.
+  const distance = Math.round(haversineMeters(center, coordinates))
+  if (distance > DEFAULT_RADIUS * 2) return null
+
   const name = place.displayName?.trim() || '未命名餐廳'
 
   return {
-    id: place.id || `${coordinates.lat},${coordinates.lng}`,
+    id: place.id || `${coordinates.lat},${coordinates.lng},${name}`,
     name,
     category: pickCategory(place.types),
     rating: place.rating ?? 0,
     reviewCount: place.userRatingCount ?? 0,
     priceLevel: mapPriceLevel(place.priceLevel),
     address: place.formattedAddress || '地址未提供',
-    distanceMeters: Math.round(haversineMeters(center, coordinates)),
+    distanceMeters: distance,
     coordinates,
     openNow: isOpenNow(place),
   }

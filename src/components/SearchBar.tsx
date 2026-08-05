@@ -154,7 +154,7 @@ export function SearchBar({
             }}
             onFocus={() => setOpen(true)}
             onKeyDown={handleKeyDown}
-            placeholder="輸入或選擇地點，例如：西門町"
+            placeholder="輸入任意地點，地圖會跳過去找周邊餐廳"
             autoComplete="off"
             disabled={loading}
             role="combobox"
