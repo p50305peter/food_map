@@ -15,13 +15,15 @@ npm run dev
 
 ## Google Cloud 設定
 
-在 Google Cloud Console 啟用：
+在 Google Cloud Console 啟用這 3 個即可（同一個 `VITE_GOOGLE_MAPS_API_KEY`）：
 
-1. Maps JavaScript API
-2. Geocoding API
-3. Places API (New)
+1. **Maps JavaScript API** — 載入 JS SDK
+2. **Geocoding API** — 地名 → 座標
+3. **Places API (New)** — 周邊餐廳搜尋
 
-並對 `VITE_GOOGLE_MAPS_API_KEY` 加上 HTTP referrer / API 限制。
+地圖上的標記位置是用 **Leaflet + OpenStreetMap** 畫的，不需要再啟用 Maps Static / Embed 等標記專用 API。
+
+金鑰請加上 HTTP referrer 與 API 限制（只開上面 3 個）。
 
 ## Cloud Agent 環境
 
