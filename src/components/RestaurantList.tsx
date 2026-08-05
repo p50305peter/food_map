@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react'
-import type { Restaurant } from '../types/restaurant'
+import type { Coordinates, Restaurant } from '../types/restaurant'
 
 interface RestaurantListProps {
   restaurants: Restaurant[]
   locationName: string | null
+  searchCenter: Coordinates | null
   selectedId: string | null
   loading: boolean
   onSelect: (id: string) => void
@@ -21,6 +22,7 @@ function priceLabel(level: number): string {
 export function RestaurantList({
   restaurants,
   locationName,
+  searchCenter,
   selectedId,
   loading,
   onSelect,
@@ -45,7 +47,12 @@ export function RestaurantList({
             {!loading && ` · ${restaurants.length} 間`}
           </p>
         )}
-        {!locationName && <p>搜尋或選擇地點後顯示附近美食</p>}
+        {searchCenter && (
+          <p className="restaurant-panel__source">
+            Google Places · {searchCenter.lat.toFixed(5)}, {searchCenter.lng.toFixed(5)}
+          </p>
+        )}
+        {!locationName && <p>輸入任意地址後顯示該點真實周邊餐廳</p>}
       </header>
 
       {loading && (

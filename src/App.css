@@ -329,6 +329,13 @@
   font-weight: 600;
 }
 
+.restaurant-panel__source {
+  margin: 0.35rem 0 0;
+  color: var(--sage);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .restaurant-panel__empty {
   margin: 2rem 0 0;
   color: var(--ink-soft);
