@@ -25,7 +25,7 @@ export function hasGoogleMapsApiKey(): boolean {
 export function getApiKeyErrorMessage(): string {
   const raw = import.meta.env.VITE_GOOGLE_MAPS_API_KEY?.trim()
   if (!raw || PLACEHOLDER_KEYS.has(raw)) {
-    return '尚未設定有效的 VITE_GOOGLE_MAPS_API_KEY。請在 .env 填入真實 Google API Key 後重新執行 npm run dev（不要用 your_google_maps_api_key_here）。'
+    return '尚未設定有效的 VITE_GOOGLE_MAPS_API_KEY。請在 .env 填入真實 Google API Key（Places API New 與 Geocoding 共用同一把）後重新執行 npm run dev。'
   }
-  return 'Google API Key 無效或權限不足。請確認已啟用 Geocoding API 與 Places API (New)。'
+  return 'Google API Key 無效或權限不足。請確認同一把 key 已啟用 Geocoding API 與 Places API (New)。'
 }
