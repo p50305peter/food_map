@@ -19,12 +19,14 @@ npm run dev
 
 ## Google Cloud
 
-啟用：
+只要一把 key：`VITE_GOOGLE_MAPS_API_KEY`（變數名與改 REST 前相同）。
 
-1. Geocoding API
-2. Places API (New)
+對這個 key 啟用：
 
-同一個 key 即可。建議限制 HTTP referrer 與 API。
+1. **Places API (New)** — Autocomplete / Details / Nearby  
+2. **Geocoding API** — 地址解析備援  
+
+不必再開 Maps JavaScript API。建議限制 HTTP referrer，API 只勾上面兩個。
 
 ## 資料流
 
