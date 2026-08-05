@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet'
 import L from 'leaflet'
+import type { Marker as LeafletMarker } from 'leaflet'
 import type { Coordinates, Restaurant } from '../types/restaurant'
 import 'leaflet/dist/leaflet.css'
 
@@ -34,6 +35,47 @@ function MapController({
   }, [center.lat, center.lng, zoom, map])
 
   return null
+}
+
+function RestaurantMarker({
+  restaurant,
+  selected,
+  onSelect,
+}: {
+  restaurant: Restaurant
+  selected: boolean
+  onSelect: (id: string) => void
+}) {
+  const markerRef = useRef<LeafletMarker | null>(null)
+
+  useEffect(() => {
+    const marker = markerRef.current
+    if (!marker) return
+    marker.setIcon(restaurantIcon(selected))
+    if (selected) {
+      marker.openPopup()
+    }
+  }, [selected])
+
+  return (
+    <Marker
+      ref={markerRef}
+      position={[restaurant.coordinates.lat, restaurant.coordinates.lng]}
+      icon={restaurantIcon(selected)}
+      eventHandlers={{
+        click: () => onSelect(restaurant.id),
+      }}
+    >
+      <Popup>
+        <strong>{restaurant.name}</strong>
+        <br />
+        {restaurant.category}
+        {restaurant.rating > 0 ? ` · ★ ${restaurant.rating.toFixed(1)}` : ''}
+        <br />
+        <span>{restaurant.address}</span>
+      </Popup>
+    </Marker>
+  )
 }
 
 interface MapViewProps {
@@ -79,20 +121,12 @@ export function MapView({
           <Popup>搜尋中心</Popup>
         </Marker>
         {restaurants.map((restaurant) => (
-          <Marker
+          <RestaurantMarker
             key={restaurant.id}
-            position={[restaurant.coordinates.lat, restaurant.coordinates.lng]}
-            icon={restaurantIcon(restaurant.id === selectedId)}
-            eventHandlers={{
-              click: () => onSelect(restaurant.id),
-            }}
-          >
-            <Popup>
-              <strong>{restaurant.name}</strong>
-              <br />
-              {restaurant.category} · ★ {restaurant.rating}
-            </Popup>
-          </Marker>
+            restaurant={restaurant}
+            selected={restaurant.id === selectedId}
+            onSelect={onSelect}
+          />
         ))}
       </MapContainer>
     </div>

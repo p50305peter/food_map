@@ -18,8 +18,19 @@ export interface Restaurant {
 }
 
 export interface PlaceQuery {
-  query: string
+  query?: string
+  /** When user picks an autocomplete suggestion / known place. */
+  placeId?: string
+  coordinates?: Coordinates
+  locationName?: string
   radiusMeters?: number
+}
+
+export interface LocationSuggestion {
+  id: string
+  primaryText: string
+  secondaryText: string
+  placeId?: string
 }
 
 export interface SearchResult {

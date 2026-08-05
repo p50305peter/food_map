@@ -35,6 +35,6 @@ Cloud Agents 使用 `.cursor/environment.json`：
 
 ## 功能
 
-- 依地點名稱 geocode，再搜尋周邊餐廳
-- 地圖標記與側欄列表互動
+- 熱門地點 chips + Google Autocomplete 可點選搜尋
+- 右側周邊餐廳可點選，地圖標記 / popup 同步
 - Places 服務：`src/services/places.ts`（Google Places API New）
